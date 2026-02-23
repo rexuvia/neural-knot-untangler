@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neural Knot Untangler | Rexuvia</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Orbitron:wght@500;700&display=swap');
+
+        :root {
+            --bg-dark: #0a0a0f;
+            --neon-cyan: #00f0ff;
+            --neon-magenta: #ff00aa;
+            --neon-green: #00ff88;
+            --font-main: 'Inter', sans-serif;
+            --font-display: 'Orbitron', sans-serif;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-dark);
+            color: #fff;
+            font-family: var(--font-main);
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #app {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .back-link {
+            color: var(--neon-cyan);
+            text-decoration: none;
+            font-family: var(--font-display);
+            font-size: 1.1rem;
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+            transition: all 0.3s ease;
+        }
+
+        .back-link:hover {
+            text-shadow: 0 0 20px rgba(0, 240, 255, 0.8);
+            color: #fff;
+        }
+
+        .title {
+            font-family: var(--font-display);
+            margin: 0;
+            font-size: 1.8rem;
+            background: linear-gradient(90deg, var(--neon-magenta), var(--neon-cyan));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 20px rgba(255, 0, 170, 0.3);
+        }
+
+        .game-area {
+            flex-grow: 1;
+            position: relative;
+            perspective: 1200px;
+            overflow: hidden;
+        }
+
+        .scene {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            transform-style: preserve-3d;
+            transform: var(--scene-transform, rotateX(0deg) rotateY(0deg));
+            transition: transform 0.1s linear;
+        }
+
+        .node {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            margin-left: -20px;
+            margin-top: -20px;
+            border-radius: 50%;
+            background: rgba(10, 10, 15, 0.8);
+            border: 2px solid var(--node-color, var(--neon-cyan));
+            box-shadow: 0 0 var(--glow-size, 15px) var(--node-color, var(--neon-cyan)), 
+                        inset 0 0 10px var(--node-color, var(--neon-cyan));
+            transform: translate3d(calc(50vw + var(--x) * 1px), calc(50vh + var(--y) * 1px), calc(var(--z) * 1px));
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: var(--font-display);
+            font-size: 0.8rem;
+            user-select: none;
+            will-change: transform, box-shadow;
+            transition: box-shadow 0.3s ease, border-color 0.3s ease;
+        }
+        
+        .node:active, .node.dragging {
+            --glow-size: 30px;
+            z-index: 100;
+        }
+
+        .node-core {
+            width: 12px;
+            height: 12px;
+            background: var(--node-color, var(--neon-cyan));
+            border-radius: 50%;
+            opacity: var(--activation, 0.5);
+        }
+
+        .edge-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            overflow: visible;
+            transform-style: preserve-3d;
+        }
+
+        .edge {
+            position: absolute;
+            height: var(--thickness, 2px);
+            background: var(--edge-color, rgba(0, 240, 255, 0.3));
+            transform-origin: 0 50%;
+            left: 50vw;
+            top: 50vh;
+            box-shadow: 0 0 var(--glow, 5px) var(--edge-color, rgba(0, 240, 255, 0.5));
+            will-change: transform;
+        }
+
+        .status {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-family: var(--font-display);
+            font-size: 1.5rem;
+            color: var(--neon-green);
+            text-shadow: 0 0 15px var(--neon-green);
+            text-align: center;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .status.visible {
+            opacity: 1;
+        }
+
+        .tooltip {
+            position: absolute;
+            background: rgba(10, 10, 15, 0.95);
+            border: 1px solid var(--neon-magenta);
+            border-radius: 8px;
+            padding: 15px;
+            width: 250px;
+            box-shadow: 0 0 20px rgba(255, 0, 170, 0.3);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            transform: translate(-50%, -120%);
+            z-index: 20;
+        }
+
+        .tooltip.visible {
+            opacity: 1;
+        }
+
+        .tooltip h3 {
+            margin: 0 0 10px 0;
+            color: var(--neon-cyan);
+            font-size: 1.1rem;
+            font-family: var(--font-display);
+        }
+
+        .tooltip p {
+            margin: 0;
+            font-size: 0.9rem;
+            color: #ddd;
+            line-height: 1.4;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            background: transparent;
+            border: 1px solid var(--neon-cyan);
+            color: var(--neon-cyan);
+            padding: 8px 16px;
+            font-family: var(--font-display);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            font-size: 0.8rem;
+        }
+
+        .btn:hover {
+            background: rgba(0, 240, 255, 0.2);
+            box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+        }
+
+        .level-info {
+            position: absolute;
+            top: 80px;
+            left: 20px;
+            font-family: var(--font-display);
+            color: var(--neon-magenta);
+            text-shadow: 0 0 10px rgba(255, 0, 170, 0.5);
+            pointer-events: none;
+        }
+
+        @media (max-width: 768px) {
+            .title { font-size: 1.2rem; }
+            .header { padding: 15px; }
+            .btn { padding: 6px 12px; font-size: 0.7rem; }
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="header">
+            <a href="/" class="back-link">← Back to Rexuvia</a>
+            <h1 class="title">Neural Knot Untangler</h1>
+            <div style="width: 100px;"></div> <!-- Spacer for flex balance -->
+        </div>
+
+        <div class="level-info">
+            NETWORK: {{ currentLevelConfig.name }}<br>
+            <span style="font-size: 0.8em; color: #fff;">{{ crossings }} INTERFERENCE(S)</span>
+        </div>
+
+        <div class="game-area" 
+             @pointerdown="onScenePointerDown" 
+             @pointermove="onPointerMove" 
+             @pointerup="onPointerUp" 
+             @pointerleave="onPointerUp"
+             @wheel="onWheel">
+            
+            <div class="scene" :style="{ '--scene-transform': `translateZ(${zoom}px) rotateX(${rotX}deg) rotateY(${rotY}deg)` }">
+                
+                <!-- Edges -->
+                <div class="edge-container">
+                    <div v-for="edge in edges" :key="edge.id" 
+                         class="edge"
+                         :style="getEdgeStyle(edge)">
+                    </div>
+                </div>
+
+                <!-- Nodes -->
+                <div v-for="node in nodes" :key="node.id"
+                     class="node"
+                     :class="{ dragging: dragNode && dragNode.id === node.id }"
+                     :style="getNodeStyle(node)"
+                     @pointerdown.stop="onNodePointerDown($event, node)"
+                     @pointerenter="hoverNode = node"
+                     @pointerleave="hoverNode = null">
+                    <div class="node-core"></div>
+                </div>
+            </div>
+
+            <!-- Tooltip -->
+            <div class="tooltip" :class="{ visible: showTooltip }" :style="{ left: tooltipX + 'px', top: tooltipY + 'px' }">
+                <h3 v-if="hoverNode">{{ hoverNode.label }}</h3>
+                <p v-if="hoverNode">{{ hoverNode.desc }}</p>
+            </div>
+
+            <div class="status" :class="{ visible: isUntangled }">
+                OPTIMAL PATHWAY ESTABLISHED
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="btn" @click="resetCamera">Reset View</button>
+            <button class="btn" @click="nextLevel" v-if="isUntangled">Next Network</button>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted, onUnmounted, watch } = Vue;
+
+        const LEVELS = [
+            {
+                name: "PERCEPTRON",
+                nodes: [
+                    { id: 'n1', x: -150, y: -100, z: 0, type: 'input', label: 'Input Node X1', desc: 'Receives raw signal. Moving this helps unfold the linear network.' },
+                    { id: 'n2', x: -150, y: 100, z: 0, type: 'input', label: 'Input Node X2', desc: 'Second feature input. Weights are calculated along connections.' },
+                    { id: 'n3', x: 150, y: 0, z: 50, type: 'output', label: 'Output Neuron', desc: 'Aggregates signals to make a decision.' }
+                ],
+                edges: [
+                    { id: 'e1', source: 'n1', target: 'n3' },
+                    { id: 'e2', source: 'n2', target: 'n3' }
+                ],
+                scramble: true
+            },
+            {
+                name: "FEED-FORWARD HIDDEN",
+                nodes: [
+                    { id: 'i1', x: -250, y: -150, z: -50, type: 'input', label: 'Input 1', desc: 'Raw sensory data source.' },
+                    { id: 'i2', x: -250, y: 0, z: 0, type: 'input', label: 'Input 2', desc: 'Raw sensory data source.' },
+                    { id: 'i3', x: -250, y: 150, z: 50, type: 'input', label: 'Input 3', desc: 'Raw sensory data source.' },
+                    { id: 'h1', x: 0, y: -100, z: 80, type: 'hidden', label: 'Hidden Unit A', desc: 'Extracts non-linear patterns from inputs. Keep pathways clear.' },
+                    { id: 'h2', x: 0, y: 100, z: -80, type: 'hidden', label: 'Hidden Unit B', desc: 'Synthesizes features. Crossings cause signal interference.' },
+                    { id: 'o1', x: 250, y: 0, z: 0, type: 'output', label: 'Output Match', desc: 'Final network prediction.' }
+                ],
+                edges: [
+                    { id: 'e1', source: 'i1', target: 'h1' }, { id: 'e2', source: 'i2', target: 'h1' }, { id: 'e3', source: 'i3', target: 'h1' },
+                    { id: 'e4', source: 'i1', target: 'h2' }, { id: 'e5', source: 'i2', target: 'h2' }, { id: 'e6', source: 'i3', target: 'h2' },
+                    { id: 'e7', source: 'h1', target: 'o1' }, { id: 'e8', source: 'h2', target: 'o1' }
+                ],
+                scramble: true
+            },
+            {
+                name: "RECURRENT LOOP",
+                nodes: [
+                    { id: '1', x: -200, y: 0, z: 0, type: 'input', label: 'Time Step t', desc: 'Sequential input data.' },
+                    { id: '2', x: -50, y: 150, z: 100, type: 'hidden', label: 'Memory Cell 1', desc: 'Maintains state across time. Resolving this knot restores memory fidelity.' },
+                    { id: '3', x: 50, y: -150, z: -100, type: 'hidden', label: 'Memory Cell 2', desc: 'Interacts with previous states.' },
+                    { id: '4', x: 200, y: 0, z: 0, type: 'output', label: 'Prediction', desc: 'Forecasted output.' },
+                    { id: '5', x: 0, y: 0, z: 200, type: 'context', label: 'Context Gate', desc: 'Controls information flow loop.' }
+                ],
+                edges: [
+                    { id: 'e1', source: '1', target: '2' }, { id: 'e2', source: '1', target: '3' },
+                    { id: 'e3', source: '2', target: '4' }, { id: 'e4', source: '3', target: '4' },
+                    { id: 'e5', source: '2', target: '5' }, { id: 'e6', source: '5', target: '3' }
+                ],
+                scramble: true
+            }
+        ];
+
+        createApp({
+            setup() {
+                const currentLevelIdx = ref(0);
+                const nodes = ref([]);
+                const edges = ref([]);
+                const rotX = ref(15);
+                const rotY = ref(-15);
+                const zoom = ref(0);
+                
+                const hoverNode = ref(null);
+                const dragNode = ref(null);
+                const isDraggingScene = ref(false);
+                
+                const lastPointer = { x: 0, y: 0 };
+                const dragStartZ = ref(0);
+
+                const getColors = (type) => {
+                    const colors = {
+                        input: 'var(--neon-green)',
+                        hidden: 'var(--neon-cyan)',
+                        context: 'var(--neon-cyan)',
+                        output: 'var(--neon-magenta)'
+                    };
+                    return colors[type] || 'var(--neon-cyan)';
+                };
+
+                const currentLevelConfig = computed(() => LEVELS[currentLevelIdx.value]);
+
+                const loadLevel = (idx) => {
+                    const level = LEVELS[idx];
+                    nodes.value = JSON.parse(JSON.stringify(level.nodes));
+                    edges.value = JSON.parse(JSON.stringify(level.edges));
+                    
+                    if (level.scramble) {
+                        nodes.value.forEach(node => {
+                            node.x = (Math.random() - 0.5) * 600;
+                            node.y = (Math.random() - 0.5) * 600;
+                            node.z = (Math.random() - 0.5) * 400;
+                        });
+                    }
+
+                    resetCamera();
+                    updateEdges();
+                };
+
+                const resetCamera = () => {
+                    rotX.value = 15;
+                    rotY.value = -15;
+                    zoom.value = 0;
+                };
+
+                const nextLevel = () => {
+                    if (currentLevelIdx.value < LEVELS.length - 1) {
+                        currentLevelIdx.value++;
+                        loadLevel(currentLevelIdx.value);
+                    } else {
+                        // Loop or end
+                        currentLevelIdx.value = 0;
+                        loadLevel(currentLevelIdx.value);
+                    }
+                };
+
+                // Project 3D to 2D for crossing detection
+                const projectNode = (node) => {
+                    // Very simplified projection for crossing logic
+                    // In a true 3D to 2D projection, we'd use matrices
+                    // For gameplay, using rough rotated coordinates on XY plane works well enough
+                    const radX = rotX.value * Math.PI / 180;
+                    const radY = rotY.value * Math.PI / 180;
+                    
+                    // Rotate Y
+                    const x1 = node.x * Math.cos(radY) - node.z * Math.sin(radY);
+                    const z1 = node.x * Math.sin(radY) + node.z * Math.cos(radY);
+                    
+                    // Rotate X
+                    const y2 = node.y * Math.cos(radX) - z1 * Math.sin(radX);
+                    
+                    return { x: x1, y: y2 };
+                };
+
+                // Line intersection check
+                const intersect = (p1, p2, p3, p4) => {
+                    const ccw = (a, b, c) => (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x);
+                    return ccw(p1, p3, p4) !== ccw(p2, p3, p4) && ccw(p1, p2, p3) !== ccw(p1, p2, p4);
+                };
+
+                // Update Edge data and detect crossings
+                const crossings = ref(0);
+                const isUntangled = computed(() => crossings.value === 0 && edges.value.length > 0);
+
+                const updateEdges = () => {
+                    let crossCount = 0;
+                    const eData = [];
+
+                    edges.value.forEach(edge => {
+                        const n1 = nodes.value.find(n => n.id === edge.source);
+                        const n2 = nodes.value.find(n => n.id === edge.target);
+                        if (!n1 || !n2) return;
+
+                        const dx = n2.x - n1.x;
+                        const dy = n2.y - n1.y;
+                        const dz = n2.z - n1.z;
+                        
+                        const hDist = Math.sqrt(dx*dx + dy*dy);
+                        const length = Math.sqrt(dx*dx + dy*dy + dz*dz);
+                        
+                        // Rotations for 3D transform mapping
+                        const rx = Math.atan2(-dz, hDist) * (180/Math.PI);
+                        const rz = Math.atan2(dy, dx) * (180/Math.PI);
+
+                        edge._state = {
+                            x: n1.x, y: n1.y, z: n1.z,
+                            rx: rx, rz: rz, length: length,
+                            p1: projectNode(n1),
+                            p2: projectNode(n2)
+                        };
+                        edge.isCrossed = false;
+                    });
+
+                    // Check all pairs for crossings
+                    for (let i = 0; i < edges.value.length; i++) {
+                        for (let j = i + 1; j < edges.value.length; j++) {
+                            const e1 = edges.value[i];
+                            const e2 = edges.value[j];
+                            
+                            // Don't count edges sharing a node
+                            if (e1.source === e2.source || e1.source === e2.target || 
+                                e1.target === e2.source || e1.target === e2.target) {
+                                continue;
+                            }
+
+                            if (intersect(e1._state.p1, e1._state.p2, e2._state.p2, e2._state.p1)) {
+                                e1.isCrossed = true;
+                                e2.isCrossed = true;
+                                crossCount++;
+                            }
+                        }
+                    }
+                    
+                    crossings.value = crossCount;
+                };
+
+                const getNodeStyle = (node) => {
+                    const color = getColors(node.type);
+                    return {
+                        '--x': node.x,
+                        '--y': node.y,
+                        '--z': node.z,
+                        '--node-color': color,
+                        '--activation': isUntangled.value ? '1' : '0.4'
+                    };
+                };
+
+                const getEdgeStyle = (edge) => {
+                    if (!edge._state) return {};
+                    const st = edge._state;
+                    
+                    let color = edge.isCrossed ? 'var(--neon-magenta)' : (isUntangled.value ? 'var(--neon-green)' : 'rgba(0, 240, 255, 0.4)');
+                    let glow = edge.isCrossed ? '10px' : (isUntangled.value ? '15px' : '5px');
+                    let thickness = isUntangled.value ? '4px' : '2px';
+
+                    return {
+                        transform: `translate3d(${st.x}px, ${st.y}px, ${st.z}px) rotateZ(${st.rz}deg) rotateY(${st.rx}deg)`,
+                        width: `${st.length}px`,
+                        '--edge-color': color,
+                        '--glow': glow,
+                        '--thickness': thickness
+                    };
+                };
+
+                // Interaction
+                const onNodePointerDown = (e, node) => {
+                    e.target.setPointerCapture(e.pointerId);
+                    dragNode.value = node;
+                    dragStartZ.value = node.z; // Store original Z
+                    lastPointer.x = e.clientX;
+                    lastPointer.y = e.clientY;
+                };
+
+                const onScenePointerDown = (e) => {
+                    if (dragNode.value) return;
+                    e.target.setPointerCapture(e.pointerId);
+                    isDraggingScene.value = true;
+                    lastPointer.x = e.clientX;
+                    lastPointer.y = e.clientY;
+                };
+
+                const onPointerMove = (e) => {
+                    if (dragNode.value) {
+                        const dx = e.clientX - lastPointer.x;
+                        const dy = e.clientY - lastPointer.y;
+                        
+                        // Inverse rotate delta so node moves relative to camera view
+                        const radX = (rotX.value) * -Math.PI / 180;
+                        const radY = (rotY.value) * -Math.PI / 180;
+
+                        // Very basic view-aligned translation. A full inverse matrix would be perfect, 
+                        // but this approximates it enough for the puzzle mechanic
+                        const cosY = Math.cos(radY);
+                        const sinY = Math.sin(radY);
+                        const cosX = Math.cos(radX);
+                        const sinX = Math.sin(radX);
+
+                        const worldDx = dx * cosY;
+                        const worldDy = dy * cosX;
+                        const worldDz = dx * sinY + dy * sinX; // Adjust Z based on swipe to keep it somewhat constrained
+
+                        dragNode.value.x += worldDx;
+                        dragNode.value.y += worldDy;
+                        dragNode.value.z -= worldDz * 0.5;
+
+                        lastPointer.x = e.clientX;
+                        lastPointer.y = e.clientY;
+                        
+                        // Re-calc edges efficiently via reactive requestAnimationFrame tick ideally
+                        updateEdges();
+
+                    } else if (isDraggingScene.value) {
+                        const dx = e.clientX - lastPointer.x;
+                        const dy = e.clientY - lastPointer.y;
+                        rotY.value += dx * 0.5;
+                        rotX.value -= dy * 0.5;
+                        lastPointer.x = e.clientX;
+                        lastPointer.y = e.clientY;
+                        updateEdges();
+                    }
+
+                    if (hoverNode.value) {
+                        tooltipX.value = e.clientX;
+                        tooltipY.value = e.clientY;
+                    }
+                };
+
+                const onPointerUp = (e) => {
+                    dragNode.value = null;
+                    isDraggingScene.value = false;
+                };
+
+                const onWheel = (e) => {
+                    zoom.value += e.deltaY * -1;
+                    zoom.value = Math.max(-1000, Math.min(zoom.value, 1500));
+                };
+
+                // Tooltip
+                const tooltipX = ref(0);
+                const tooltipY = ref(0);
+                const showTooltip = computed(() => hoverNode.value !== null && !dragNode.value && !isDraggingScene.value);
+
+
+                let animationFrameId;
+                const loop = () => {
+                    // Constant slow rotation for aesthetic if requested, skipping for manual control
+                    animationFrameId = requestAnimationFrame(loop);
+                };
+
+                onMounted(() => {
+                    loadLevel(0);
+                    loop();
+                });
+
+                onUnmounted(() => {
+                    cancelAnimationFrame(animationFrameId);
+                });
+
+                return {
+                    currentLevelConfig, levels: LEVELS, nodes, edges,
+                    rotX, rotY, zoom, isUntangled, crossings,
+                    getNodeStyle, getEdgeStyle,
+                    onNodePointerDown, onScenePointerDown, onPointerMove, onPointerUp, onWheel,
+                    resetCamera, nextLevel,
+                    hoverNode, dragNode, tooltipX, tooltipY, showTooltip
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
